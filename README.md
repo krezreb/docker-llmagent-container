@@ -150,7 +150,7 @@ leaves docker's cache in charge and lets an offline build go through.
 ## Usage
 
 ```
-dev-agent [--ro] [--workspace] [--host-network] [--network NAME] [--proxy] [--dind] [--gpu] [--outbox] [codex|claude|bash|tmux] [directory] [agent arguments...]
+dev-agent [--ro] [--workspace] [--host-network] [--network NAME] [--proxy] [--dind] [--gpu] [--outbox] [--skills-rw] [codex|claude|bash|tmux] [directory] [agent arguments...]
 ```
 
 `bash` drops you into a shell in the same sandbox, which is useful for
@@ -668,6 +668,18 @@ it from `~/.local/share/dev-agent/home/.claude/skills` too. `egress-policy` is
 the exception: it is copied only under `--proxy`. Every copied skill is also
 listed in a marked block in the agent's `~/.claude/CLAUDE.md`, telling claude to
 invoke it at the start of each session.
+
+To let claude edit those skills in place, run with `--skills-rw` (or put it in
+`default_flags:`). Each skill directory is then bind-mounted read-write at
+`~/.claude/skills/<name>` instead of copied, so an edit made inside the
+container lands in `~/.config/dev-agent/skills` directly, with no trip through
+the outbox. `egress-policy` is still copied, never mounted.
+
+This is off by default for a reason: the skills are invoked at the start of
+every session, so any agent run with `--skills-rw`, including one steered by a
+prompt injection in the project it is working on, can plant instructions that
+every later agent follows, in every project. Keep `~/.config/dev-agent/skills`
+in git and review `git diff` after a run that used it.
 
 Environment variables:
 

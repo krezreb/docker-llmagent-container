@@ -108,6 +108,11 @@ Options:
                 writable even under --ro, for getting files out of the
                 agent.
     --no-outbox Undo --outbox, such as one from 'default_flags:'.
+    --skills-rw Mount each skill in ~/.config/dev-agent/skills read-write
+                instead of copying it in, so claude's edits land on the host.
+                Any agent can then change what every later agent runs.
+    --no-skills-rw
+                Undo --skills-rw, such as one from 'default_flags:'.
     --image NAME
                 Run this image instead of $DEV_AGENT_IMAGE, 'default_image:'
                 in config.yml, or dev-agent:ubuntu26. A bare variant name
@@ -137,6 +142,7 @@ Examples:
     dev-agent --dind claude ~/src/foo
     dev-agent --gpu claude ~/src/foo
     dev-agent --outbox --ro claude ~/src/foo
+    dev-agent --skills-rw claude ~/src/foo
     dev-agent --image full claude ~/src/foo
     dev-agent --kill-all
 EOF
@@ -179,6 +185,11 @@ gpu=""
 # A per-container directory on the host, writable from inside, for files the
 # agent should hand back. Off by default: most runs never need one.
 outbox=""
+
+# Your skills mounted read-write rather than copied in. Off by default: a
+# writable skill is a way for one agent to instruct every later one.
+skills_rw=""
+skill_mounts=()
 
 # The project is mirrored at its host path unless that is turned off, either
 # for one run with --workspace or for good with DEV_AGENT_MIRROR=0.
@@ -259,6 +270,8 @@ take_flags() {
             --no-gpu)    gpu="" ;;
             --outbox)    outbox=1 ;;
             --no-outbox) outbox="" ;;
+            --skills-rw) skills_rw=1 ;;
+            --no-skills-rw) skills_rw="" ;;
             --kill-all)  kill_all ;;
             --image)
                 image_flag "${2:-}"
@@ -688,13 +701,27 @@ fi
 # launch, so an edit on the host is picked up by the next agent. egress-policy
 # is left to the proxy block above: it is only true when --proxy is on.
 #
+# Under --skills-rw each one is bind-mounted instead, so claude's edits land in
+# ~/.config. One mount per skill rather than the whole directory, so skills
+# claude installed into the shared HOME itself stay visible. egress-policy is
+# never mounted: the agent has no business rewriting its own policy.
+#
 if [[ "$agent" == claude ]]; then
     for dir in "$HOME/.config/dev-agent/skills"/*/; do
-        [[ -f "${dir}SKILL.md" && "$(basename "$dir")" != egress-policy ]] || continue
-        mkdir -p "$agent_home/.claude/skills"
-        cp -r "${dir%/}" "$agent_home/.claude/skills/"
-        copied_skills+=("$(basename "$dir")")
+        name=$(basename "$dir")
+        [[ -f "${dir}SKILL.md" && "$name" != egress-policy ]] || continue
+        if [[ -n "$skills_rw" ]]; then
+            skill_mounts+=(--mount "type=bind,src=${dir%/},dst=/home/agent/.claude/skills/${name}")
+        else
+            mkdir -p "$agent_home/.claude/skills"
+            cp -r "${dir%/}" "$agent_home/.claude/skills/"
+        fi
+        copied_skills+=("$name")
     done
+
+    if [[ -n "$skills_rw" ]] && (( ${#skill_mounts[@]} )); then
+        printf 'dev-agent: skills are writable at %s\n' "$HOME/.config/dev-agent/skills" >&2
+    fi
 
     # Claude only invokes a skill when it judges the description relevant, so
     # tell it in the agent's global CLAUDE.md to load these up front.
@@ -1046,6 +1073,7 @@ fi
 
 docker_args+=("${proxy_args[@]}")
 docker_args+=("${extra_mounts[@]}")
+docker_args+=("${skill_mounts[@]}")
 
 # Its own directory per container, never one shared with anything on the host
 # or with other agents: the agent runs as your uid, and a symlink it plants in
