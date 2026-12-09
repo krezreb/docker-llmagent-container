@@ -59,8 +59,12 @@ RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
 # plain 'docker build .' — it is whatever docker already has.
 ARG CLAUDE_CODE_VERSION=latest
 ARG CODEX_VERSION=latest
+#
+# npm upgrades itself in a step of its own: swapping npm out in the same
+# install left claude-code's platform package (claude-code-linux-x64) empty,
+# and claude then fails with "claude native binary not installed".
+RUN npm install -g npm@11 && npm cache clean --force
 RUN npm install -g \
-      npm@11 \
       "@openai/codex@${CODEX_VERSION:-latest}" \
       "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION:-latest}" \
     && npm cache clean --force \
