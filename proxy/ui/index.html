@@ -494,14 +494,18 @@
                   <select v-model="d.action">
                     <option>allow</option>
                     <option>deny</option>
+                    <option>tunnel</option>
                   </select>
                 </td>
                 <td>
-                  <input v-model="d.match" size="22" placeholder="host, or *.host"
+                  <input v-model="d.match" size="22"
+                         :placeholder="d.action === 'tunnel' ? 'host:port, e.g. github.com:22' : 'host, or *.host'"
                          @input="growDraft(r)">
                 </td>
                 <td>
-                  <input v-model="d.path" size="16" placeholder="/any/path/* /or/another/*">
+                  <!-- A tunnel never sees the path, so one there would never match. -->
+                  <input v-model="d.path" size="16" placeholder="/any/path/* /or/another/*"
+                         :disabled="d.action === 'tunnel'">
                 </td>
                 <td>
                   <input v-model="d.note" size="26" placeholder="what it is for">
@@ -1048,7 +1052,7 @@ const app = Vue.createApp({
     async saveDrafts(ruleset) {
       const rules = this.drafted(ruleset).map(d => ({
         action: d.action, match: d.match.trim(),
-        path: d.path.trim() || null, note: d.note.trim(),
+        path: d.action === 'tunnel' ? null : d.path.trim() || null, note: d.note.trim(),
       }));
       this.error = '';
       try {
