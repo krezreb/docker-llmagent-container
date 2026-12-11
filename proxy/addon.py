@@ -164,7 +164,7 @@ class EgressProxy:
         """A `tunnel` rule skips interception, for pinned clients. Only the
         host is known here, so a rule carrying a path cannot match."""
         host = data.client_hello.sni or data.context.server.address[0]
-        action, rule, hit = self.policy.decide_rule(host, None)
+        action, rule, hit = self.policy.decide_tls(host, data.context.server.address[1])
         if action != "tunnel":
             return
         data.ignore_connection = True

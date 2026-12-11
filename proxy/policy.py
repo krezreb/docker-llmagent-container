@@ -525,6 +525,20 @@ class Policy:
             return "tunnel", f"mode:{self.mode}", None
         return "deny", "tcp:no tunnel rule", None
 
+    def decide_tls(self, host: str, port: int) -> tuple[str, str, Rule | None]:
+        """decide_rule() at the TLS handshake, where `tunnel` skips interception.
+
+        `host:port` is tried as well as `host`, so a tunnel written as
+        `site.example:443` (the form the UI's tunnel row suggests) passes TLS
+        through as a bare `site.example` one would. A deny or tunnel on the
+        bare host still decides first. SPEC 8.2.
+        """
+        action, label, rule = self.decide_rule(host, None)
+        if action in ("deny", "tunnel"):
+            return action, label, rule
+        by_port = self.decide_rule(f"{host}:{port}", None)
+        return by_port if by_port[0] == "tunnel" else (action, label, rule)
+
     def decide_dns(self, name: str) -> tuple[str, str, Rule | None]:
         """A query to the proxy's DNS listener: allow unless something denies.
 
