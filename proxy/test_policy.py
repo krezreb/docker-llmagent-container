@@ -755,6 +755,7 @@ def test_tls_tunnel_matches_host_port_rules():
     rules = {"r.yml": """
 rules:
   - {match: "site.example:443", action: tunnel}
+  - {match: "*.wild.example:443", action: tunnel}
   - {match: "bad.example:443", action: tunnel}
   - {match: bad.example, action: deny}
 """}
@@ -763,6 +764,8 @@ rules:
     assert p.decide_tls("site.example", 8443)[0] == "pending"  # other ports stay inspected
     assert p.decide_tls("bad.example", 443)[0] == "deny"  # a host deny still wins
     assert p.decide_tls("other.example", 443)[0] == "pending"
+    assert p.decide_tls("a.wild.example", 443)[0] == "tunnel"
+    assert p.decide_tls("a.wild.example", 8443)[0] == "pending"
 
 def test_dns_answers_unless_denied_and_never_names_private_addresses():
     rules = {"r.yml": """
