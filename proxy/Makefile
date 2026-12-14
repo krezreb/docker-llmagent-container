@@ -6,6 +6,9 @@
 IMAGE := dev-agent-proxy
 CONFIG ?= $(HOME)/.config/dev-agent
 
+# docker, or podman where docker is not installed; ENGINE=podman to pick it.
+ENGINE ?= $(shell command -v docker >/dev/null && echo docker || echo podman)
+
 DOCKER_BUILD_FLAGS ?=
 
 .PHONY: install build test uninstall
@@ -19,18 +22,18 @@ install: build
 	    $(CONFIG)/skills/egress-policy/SKILL.md
 
 build:
-	docker build $(DOCKER_BUILD_FLAGS) -t $(IMAGE) .
+	$(ENGINE) build $(DOCKER_BUILD_FLAGS) -t $(IMAGE) .
 
 # The evaluation order and the pending queue, the two places where being wrong
 # is silent. Needs the image, since pyyaml lives in it and not on the host.
 test: build
-	docker run --rm --entrypoint python3 $(IMAGE) /app/test_policy.py
-	docker run --rm --entrypoint python3 $(IMAGE) /app/test_log.py
-	docker run --rm --entrypoint python3 $(IMAGE) /app/test_events.py
+	$(ENGINE) run --rm --entrypoint python3 $(IMAGE) /app/test_policy.py
+	$(ENGINE) run --rm --entrypoint python3 $(IMAGE) /app/test_log.py
+	$(ENGINE) run --rm --entrypoint python3 $(IMAGE) /app/test_events.py
 
 # Leaves /state alone: it holds the CA and the rulesets, and regenerating the
 # CA means re-trusting it everywhere.
 uninstall:
-	docker compose -p dev-agent -f $(CONFIG)/compose.proxy.yml down 2>/dev/null || true
+	$(ENGINE) compose -p dev-agent -f $(CONFIG)/compose.proxy.yml down 2>/dev/null || true
 	rm -f  $(CONFIG)/compose.proxy.yml
 	rm -rf $(CONFIG)/skills/egress-policy

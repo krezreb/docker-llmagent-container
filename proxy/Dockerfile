@@ -3,7 +3,7 @@
 # Pinned to the version VALIDATION.md measured. mitmproxy owns TLS
 # interception, HTTP/2, websockets and certificate generation; what is added
 # here is the policy engine, the categoriser, the API and the UI.
-FROM mitmproxy/mitmproxy:12.2.3
+FROM docker.io/mitmproxy/mitmproxy:12.2.3
 
 # The rulesets and the category map are hand-editable YAML, and the base image
 # ships no YAML parser. The only dependency added; tornado, which the API

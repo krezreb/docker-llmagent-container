@@ -4,6 +4,10 @@
 # variant name such as "full" means dev-agent:full.
 # default_image: dev-agent:ubuntu26
 
+# The container engine, docker or podman. Defaults to docker when it is
+# installed, else podman. DEV_AGENT_ENGINE overrides it.
+# engine: podman
+
 # Options applied before the command line's, which can override them
 # (--no-proxy undoes --proxy, --no-dind undoes --dind, --no-gpu undoes --gpu).
 # default_flags: --proxy

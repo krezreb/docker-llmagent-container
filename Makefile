@@ -15,6 +15,9 @@ npm_latest = $(shell curl -fsS "https://registry.npmjs.org/-/package/$(1)/dist-t
 CLAUDE_CODE_VERSION ?= $(or $(call npm_latest,@anthropic-ai%2fclaude-code),latest)
 CODEX_VERSION ?= $(or $(call npm_latest,@openai%2fcodex),latest)
 
+# docker, or podman where docker is not installed; ENGINE=podman to pick it.
+ENGINE ?= $(shell command -v docker >/dev/null && echo docker || echo podman)
+
 # 'make build-image DOCKER_BUILD_FLAGS=--no-cache' rebuilds everything.
 DOCKER_BUILD_FLAGS ?=
 
@@ -29,7 +32,7 @@ proxy:
 	$(MAKE) -C proxy install
 
 build-image:
-	docker build $(DOCKER_BUILD_FLAGS) \
+	$(ENGINE) build $(DOCKER_BUILD_FLAGS) \
 	    --build-arg CLAUDE_CODE_VERSION=$(CLAUDE_CODE_VERSION) \
 	    --build-arg CODEX_VERSION=$(CODEX_VERSION) \
 	    -t $(IMAGE) .
@@ -37,7 +40,7 @@ build-image:
 images: $(VARIANTS)
 
 $(VARIANTS): %: build-image
-	docker build $(DOCKER_BUILD_FLAGS) -t dev-agent:$@ -f images/$@.Dockerfile .
+	$(ENGINE) build $(DOCKER_BUILD_FLAGS) -t dev-agent:$@ -f images/$@.Dockerfile .
 
 # Your own images/custom*.Dockerfile may build FROM a stock variant, so they go last.
 $(filter custom%,$(VARIANTS)): $(filter-out custom%,$(VARIANTS))

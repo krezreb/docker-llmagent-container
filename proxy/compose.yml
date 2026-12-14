@@ -29,3 +29,9 @@ services:
 
 networks:
   egress: {}
+
+# podman-compose otherwise puts the proxy in a pod, which takes neither the
+# PODMAN_USERNS=keep-id dev-agent sets nor the 'network connect' it does for
+# every agent. docker compose ignores x- keys.
+x-podman:
+  in_pod: false

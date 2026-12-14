@@ -50,7 +50,7 @@ decide what it may do with what exists. Keep both.
 
 ## Prerequisites
 
-Docker Engine, `make` and `git`. Rootless Docker works too.
+Docker Engine or Podman, `make` and `git`. Rootless Docker works too.
 
 Make it git 2.48 or newer if you expect an agent to create git worktrees; see
 [Git worktrees](#git-worktrees) for why.
@@ -76,6 +76,34 @@ docker run --rm hello-world
 Membership of the `docker` group is equivalent to root on the host. If that is not
 acceptable, use [rootless mode](https://docs.docker.com/engine/security/rootless/)
 instead; `dev-agent` needs no changes for it.
+
+### Podman
+
+Podman 4.7 or newer works in place of docker, rootful or rootless. `dev-agent`
+and the Makefiles use docker when it is installed and podman otherwise; to
+choose, set `engine: podman` in `config.yml` (or `DEV_AGENT_ENGINE=podman`) and
+pass `ENGINE=podman` to `make`. `--proxy` needs `podman compose`, so install
+[podman-compose](https://github.com/containers/podman-compose) too.
+
+Under rootless podman, `dev-agent` exports `PODMAN_USERNS=keep-id`, so your uid
+is the same inside the container and out and the bind mounts stay writable.
+The docker-compose provider talks to podman's API socket, which ignores that
+variable, and leaves the proxy unable to write its state: use podman-compose.
+
+`--dind` works under rootless podman, and its privileged sidecar holds no more
+than your own user does, so the warning about root does not apply. Files that
+containers started inside it write into the project are owned by one of your
+subordinate uids (100000, typically) rather than by you; `podman unshare chown`
+takes them back.
+
+Rootless podman reaches the network through pasta by default. If containers
+have no route out (`Network unreachable`), as on hosts without IPv6, switch to
+slirp4netns in `~/.config/containers/containers.conf`:
+
+```ini
+[network]
+default_rootless_network_cmd = "slirp4netns"
+```
 
 ### WSL2
 
@@ -712,5 +740,5 @@ rm -rf ~/.local/share/dev-agent/home
 - Codex's bubblewrap sandbox usually cannot start inside the container, since
   creating a user namespace is denied there; see "Codex's own sandbox does not
   run in here".
-- Docker on Linux is assumed; the `--user` mapping and bind mount semantics
+- Docker or Podman on Linux is assumed; the `--user` mapping and bind mount semantics
   differ on Docker Desktop for macOS and Windows.

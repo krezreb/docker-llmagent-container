@@ -52,6 +52,24 @@ if [[ -f "$config" ]]; then
     default_flags=$(config_value default_flags)
     env_script=$(config_value env_script)
     proxy_network=$(config_value proxy_docker_network)
+    engine=$(config_value engine)
+fi
+
+# The container engine: DEV_AGENT_ENGINE, else 'engine:' from the config file,
+# else docker when it is installed, else podman. Every 'docker' below goes
+# through this function, so the two take the same command lines.
+engine="${DEV_AGENT_ENGINE:-${engine:-}}"
+[[ -n "$engine" ]] || { command -v docker >/dev/null && engine=docker || engine=podman; }
+docker() { command "$engine" "$@"; }
+
+# Rootless podman maps this uid to root inside a container, so '--user' alone
+# would leave every bind mount owned by root in there and unwritable. keep-id
+# maps it to itself, as docker does. podman reads PODMAN_USERNS on every run,
+# including the ones podman-compose makes for the proxy. Checked by asking,
+# since 'docker' is often podman's own shim.
+if docker --version 2>/dev/null | grep -qi podman &&
+   [[ "$(docker info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" == true ]]; then
+    export PODMAN_USERNS="${PODMAN_USERNS:-keep-id}"
 fi
 
 if [[ -n "$default_image" && "$default_image" != *[:/]* ]]; then
@@ -97,7 +115,8 @@ Options:
                 container, for docker run, build and compose. The sidecar is
                 privileged unless the host has the sysbox-runc runtime, and a
                 privileged sidecar is a way to root on this host for an agent
-                that looks for one. Not with --host-network.
+                that looks for one (not under rootless podman, where it is
+                only you). Not with --host-network.
     --no-dind   Undo --dind, such as one from 'default_flags:'.
     --gpu       Expose the host's GPUs: NVIDIA through the nvidia container
                 toolkit, AMD (ROCm) as /dev/kfd and /dev/dri. Under --dind,
@@ -1017,6 +1036,10 @@ if [[ -n "$dind" ]]; then
     # turn can do the same.
     if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"sysbox-runc"'; then
         dind_args+=(--runtime=sysbox-runc)
+    elif [[ -n "${PODMAN_USERNS:-}" ]]; then
+        # Rootless podman: privileged in there is still only this user out
+        # here, so the way to root that the warning below names is not there.
+        dind_args+=(--privileged)
     else
         dind_args+=(--privileged)
         cat >&2 <<'EOF'
@@ -1042,8 +1065,10 @@ EOF
 
     # Naming dockerd keeps the image's entrypoint from adding its own default
     # of tcp://0.0.0.0:2375, which every container inside could reach.
+    [[ -z "${PODMAN_USERNS:-}" ]] || dind_args+=(--user root)
+
     dind_args+=(
-        "${DEV_AGENT_DIND_IMAGE:-docker:dind}"
+        "${DEV_AGENT_DIND_IMAGE:-docker.io/library/docker:dind}"
         dockerd
         --host=unix:///var/run/docker.sock
         --host=tcp://127.0.0.1:2375
@@ -1069,6 +1094,14 @@ EOF
         --network "container:${dind_name}"
         --env DOCKER_HOST=tcp://127.0.0.1:2375
     )
+
+    # Rootless podman: keep-id starts the sidecar as this uid, and dockerd has
+    # to be root. The agent then joins the sidecar's user namespace as well as
+    # its network one, since it cannot mount /sys in a network namespace that
+    # another user namespace owns.
+    if [[ -n "${PODMAN_USERNS:-}" ]]; then
+        docker_args+=(--userns "container:${dind_name}")
+    fi
 fi
 
 docker_args+=("${proxy_args[@]}")
