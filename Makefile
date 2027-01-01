@@ -39,6 +39,9 @@ images: $(VARIANTS)
 $(VARIANTS): %: build-image
 	docker build $(DOCKER_BUILD_FLAGS) -t dev-agent:$@ -f images/$@.Dockerfile .
 
+# browsers builds FROM full.
+browsers: full
+
 # Your own images/custom*.Dockerfile may build FROM a stock variant, so they go last.
 $(filter custom%,$(VARIANTS)): $(filter-out custom%,$(VARIANTS))
 

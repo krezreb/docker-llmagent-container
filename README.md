@@ -505,6 +505,7 @@ catalogue:
 | `rust` | `rustc`, `cargo` from apt |
 | `rustup` | current Rust via the rustup installer |
 | `full` | all of the above except `rustup`, plus Playwright with headless Chromium and Firefox |
+| `browsers` | `full` plus Google Chrome, Playwright's WebKit and [Blood Browser](https://github.com/context-dot-dev/blood-browser) |
 
 A fresh LTS starts close to upstream — 26.04 carries rustc 1.93, Go 1.26, PHP
 8.5 — and then holds still for years while upstream moves. `rustup.Dockerfile` is
@@ -521,6 +522,12 @@ only has 8.5, and the `ondrej/php` PPA that carries the older ones has no
 ```sh
 make php                                                    # PHP 8.5
 ```
+
+`browsers` needs `dl.google.com` and GitHub at build time. Blood Browser ignores
+`HTTPS_PROXY`, so the image wraps `blood-browser` to pass the proxy as flags
+under `--proxy`. Its `mcp`, `run` and `agent` commands take no proxy and have no
+network there, and the plain `serve` HTTP API needs a `proxy` field in each
+request.
 
 To make a project always use its own image, export `DEV_AGENT_IMAGE` from a shell
 alias, a direnv `.envrc`, or a small script in the project. To change the default
