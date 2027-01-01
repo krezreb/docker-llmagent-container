@@ -586,6 +586,65 @@ def test_append_rules_in_one_write():
     assert p.append_rules("m.yml", []) is None  # nothing to do, nothing written
 
 
+def test_duplicate_rules_are_never_written():
+    directory = state({"m.yml": MIXED, "n.yml": "rules:\n"})
+    p = Policy(directory)
+    path = os.path.join(directory, "rulesets", "m.yml")
+    rule = Rule(match="dup.example.com", action="allow", note="saved from the UI")
+
+    # Twice in one batch, then again with another case and note.
+    p.append_rules("m.yml", [rule, rule])
+    count = len(p.rulesets["m.yml"].rules)
+    text = open(path).read()
+    p.append_rule("m.yml", Rule(match="DUP.example.com", action="allow", note="other"))
+    assert open(path).read() == text
+
+    # Saving a rule that is switched off switches it on instead.
+    p.set_rules_enabled("m.yml", [count - 1], False)
+    p.append_rule("m.yml", rule)
+    assert len(p.rulesets["m.yml"].rules) == count
+    assert p.rulesets["m.yml"].rules[-1].enabled
+
+    # A different action or path is a different rule, but cannot be edited
+    # into a copy of one that is there.
+    p.append_rule("m.yml", Rule(match="dup.example.com", action="deny"))
+    p.append_rule("m.yml", Rule(match="dup.example.com", action="allow", path="/a/*"))
+    assert len(p.rulesets["m.yml"].rules) == count + 2
+    p.append_rule("n.yml", rule)
+    text = open(path).read()
+    for attempt in (lambda: p.set_rule_field("m.yml", count, "action", "allow"),
+                    lambda: p.set_rule_field("m.yml", count + 1, "path", ""),
+                    lambda: p.move_rule("n.yml", 0, "m.yml")):
+        try:
+            attempt()
+            raise AssertionError("made a duplicate")
+        except ValueError:
+            pass
+    assert open(path).read() == text
+    assert len(Policy(directory).rulesets["n.yml"].rules) == 1
+
+
+def test_a_saved_rule_releases_the_stacked_requests_it_covers():
+    for decision in ("allow", "deny"):
+        p = Policy(state({"r.yml": DENY_ONE}))
+
+        async def run():
+            asks = [asyncio.create_task(
+                p.pending.ask("GET", host, path, f"https://{host}{path}", "cdn", "c1")
+            ) for host, path in (("cdn.example.com", "/a"), ("cdn.example.com", "/b"),
+                                 ("cdn.example.com", "/c"), ("other.example.com", "/a"))]
+            await asyncio.sleep(0.05)
+            first, *_, other = list(p.pending.entries)
+            assert p.pending.resolve(first, decision, save_to="r.yml") == 3
+            for ask in asks[:3]:
+                assert await ask == (decision, f"pending:{decision}")
+            assert list(p.pending.entries) == [other]
+            p.pending.resolve(other, "deny")  # once: releases itself alone
+            await asks[3]
+
+        asyncio.run(run())
+
+
 def test_a_long_rule_stays_on_one_line():
     # Long enough that safe_dump would wrap it at its default width, which
     # would take the rule out of reach of the line edits below.

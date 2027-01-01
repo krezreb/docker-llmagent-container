@@ -604,6 +604,14 @@ The operator chooses:
   appended to a chosen ruleset, either `host` scope (`match: <host>`) or `host+path`
   scope (`match: <host>`, `path: <dir>/*`).
 
+A ruleset never gains a second copy of a rule (same `match`, `action` and `path`;
+the note does not count). Saving one it already has writes nothing, or switches the
+existing rule on if it was off, and editing or moving a rule into a copy of another
+is refused. Duplicates already in a file, or typed into it by hand, are left alone.
+
+Saving a rule, or switching one on, also releases every other pending entry that a
+rule now answers the same way, so a burst of requests to one host takes one click.
+
 The ruleset and the scope are one pair of controls shared by both saves: where the
 rule goes and how wide it is are the same question whichever way the answer falls,
 and asking it twice would put two sets of pickers in a row that is already busy.

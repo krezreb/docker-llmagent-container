@@ -88,6 +88,20 @@ class Rule:
         return self.path is None or match_path(self.path, path)
 
 
+def _identity(rule: dict) -> tuple:
+    """What makes two rules of a ruleset the same one: not the note, and not
+    whether they are switched on."""
+    match = str(rule.get("match") or "").strip()
+    if not (len(match) > 2 and match.startswith("/") and match.endswith("/")):
+        match = match.lower()  # globs ignore case; in a regex \\s is not \\S
+    return match, rule.get("action", "deny"), rule.get("path") or None
+
+
+def _refuse_duplicate(rule: dict, others: list[dict], filename: str) -> None:
+    if _identity(rule) in [_identity(other) for other in others]:
+        raise ValueError(f"{filename} already has that rule")
+
+
 @dataclass
 class Ruleset:
     name: str
@@ -336,6 +350,14 @@ class Policy:
         # written as null rather than as an empty string it would then match on.
         blank = None if key == "path" else ""
         want = value or blank
+        if key != "note":
+            with open(os.path.join(self.rulesets_dir, filename)) as fh:
+                rules = (yaml.safe_load(fh) or {}).get("rules") or []
+            if 0 <= index < len(rules):
+                _refuse_duplicate(
+                    {**rules[index], key: want},
+                    rules[:index] + rules[index + 1:], filename,
+                )
         raw = "null" if want is None else value if key == "action" else _scalar(value)
         self._edit_rules(
             filename, [index],
@@ -398,6 +420,8 @@ class Policy:
         dst_lines = src_lines if src == dst else open(dst_path).read().split("\n")
         dst_spans = _rule_spans(dst_lines)
         at = len(dst_spans) if at is None else max(0, min(int(at), len(dst_spans)))
+        if src != dst:
+            _refuse_duplicate(moved, want_dst, dst)
         want_dst.insert(at, moved)
 
         if at < len(dst_spans):
@@ -447,7 +471,10 @@ class Policy:
         """Add rules to the end of a ruleset, in one write.
 
         A whole row of drafts from the UI arrives together, so the file is
-        written once rather than once per rule.
+        written once rather than once per rule. A rule the ruleset already has
+        is not added again, only switched on if it was off: a burst of pending
+        requests to one host is answered one click at a time, and each click
+        saves the same rule.
         """
         path = os.path.join(self.rulesets_dir, filename)
         if not os.path.exists(path):
@@ -469,6 +496,26 @@ class Policy:
             if rule.note:
                 entry["note"] = rule.note
             entries.append(entry)
+
+        doc = yaml.safe_load(open(path).read()) or {}
+        known = [_identity(r) for r in doc.get("rules") or []]
+        fresh, off = [], []
+        for entry in entries:
+            key = _identity(entry)
+            if key not in known:
+                known.append(key)
+                fresh.append(entry)
+                continue
+            # Every copy off, in a file that already holds duplicates or not.
+            same = [i for i, r in enumerate(doc.get("rules") or [])
+                    if _identity(r) == key]
+            if same and not any(doc["rules"][i].get("enabled", True) for i in same):
+                off.append(same[0])
+        if off:
+            self.set_rules_enabled(filename, off, True)
+        entries = fresh
+        if not entries:
+            return
 
         text = open(path).read()
         doc = yaml.safe_load(text) or {}
@@ -743,10 +790,20 @@ class PendingQueue:
                      note="saved from the UI"),
             )
 
-        waiters = list(entry.waiters)
+        released = self._release(entry, decision)
+        if save_to or enable:
+            # A burst to one host stacks an entry per path. Whatever a rule now
+            # answers the same way is not asked about again.
+            for other in list(self.entries.values()):
+                action, _, rule = self.policy.decide_rule(other.host, other.path)
+                if other is not entry and rule and action == decision:
+                    released += self._release(other, decision)
+        return released
+
+    def _release(self, entry: PendingEntry, decision: str) -> int:
+        waiters = [w for w in entry.waiters if not w.done()]
         for waiter in waiters:
-            if not waiter.done():
-                waiter.set_result(decision)
+            waiter.set_result(decision)
         return len(waiters)
 
     def as_json(self) -> list[dict]:
