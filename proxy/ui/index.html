@@ -433,10 +433,13 @@
               <tr>
                 <th style="width:1.2rem"></th>
                 <th style="width:1.6rem">on</th>
-                <th style="width:1%">action</th>
-                <th>host</th>
-                <th>path</th>
-                <th>note</th>
+                <!-- A view of the rules only: the file keeps its order. -->
+                <th v-for="c in columns" :key="c.key" :style="c.style"
+                    :aria-sort="sort.key !== c.key ? null : sort.dir === 'asc' ? 'ascending' : 'descending'">
+                  <button class="plain" title="sort: ascending, descending, file order"
+                          @click="sortBy(c.key)">{{ c.label }}<span
+                          v-if="sort.key === c.key">{{ sort.dir === 'asc' ? ' ▲' : ' ▼' }}</span></button>
+                </th>
                 <th style="width:1%"></th>
               </tr>
               <!-- Two grips on the left, and nothing else on the row drags:
@@ -445,7 +448,7 @@
                    Everything right of them is a live field, so a click there
                    puts a caret in the text rather than toggling the row, and
                    there is no editor to open or dismiss. -->
-              <tr v-for="(rule, i) in r.detail" :key="i" class="rule"
+              <tr v-for="{rule, i} in rows(r)" :key="i" class="rule"
                   :id="'rule-' + r.file + '-' + i"
                   @dragover.prevent.stop="dragOverRule(r, i)"
                   @drop.prevent.stop="dropRule(r, i)"
@@ -455,7 +458,9 @@
                 <!-- Dropped on a rule the rule lands in front of it; dropped
                      on the ruleset itself it goes to the end, which is how it
                      reaches a ruleset that is closed. -->
-                <td class="handle" draggable="true" title="drag to reorder, or on to another ruleset"
+                <td class="handle" draggable="true"
+                    :title="sort.key ? 'drag on to another ruleset (to reorder, sort by file order)'
+                                     : 'drag to reorder, or on to another ruleset'"
                     @dragstart="dragStart(r, i, $event)" @dragend="dragEnd()">&#9776;</td>
                 <td class="grab" style="width:1.6rem"
                     :title="'drag down the edge to turn a run ' + (rule.enabled ? 'off' : 'on')"
@@ -470,18 +475,18 @@
                     :title="'click to make this ' + (rule.action === 'deny' ? 'allow' : 'deny')"
                     @click="swapAction(r, i)">{{ rule.action }}</td>
                 <td style="width:30%">
-                  <input class="cell mono" v-model="rule.match"
+                  <input class="cell mono" v-model.lazy="rule.match"
                          @change="saveField(r, i, 'match')"
                          @keyup.enter="$event.target.blur()">
                 </td>
                 <td style="width:25%">
-                  <input class="cell mono dim" v-model="rule.path"
+                  <input class="cell mono dim" v-model.lazy="rule.path"
                          placeholder="/any/path/* /or/another/*"
                          @change="saveField(r, i, 'path')"
                          @keyup.enter="$event.target.blur()">
                 </td>
                 <td>
-                  <input class="cell dim" v-model="rule.note"
+                  <input class="cell dim" v-model.lazy="rule.note"
                          placeholder="note this rule"
                          @change="saveField(r, i, 'note')"
                          @keyup.enter="$event.target.blur()">
@@ -600,6 +605,10 @@ const closeNotes = (keep = new Set()) => {
 };
 window.addEventListener('pagehide', () => closeNotes());
 
+function savedSort() {
+  const [key = '', dir = ''] = (localStorage.getItem('ruleSort') || '').split(' ');
+  return {key, dir};
+}
 const blankRule = () => ({action: 'allow', match: '', path: '', note: ''});
 
 const api = async (path, options) => {
@@ -638,6 +647,14 @@ const app = Vue.createApp({
     capture: false,
     fetchedAt: Date.now(), now: Date.now(), newRuleset: '', error: '',
     paint: null,
+    // The column the rule tables are sorted on; no key is file order.
+    sort: savedSort(),
+    columns: [
+      {key: 'action', label: 'action', style: 'width:1%'},
+      {key: 'match', label: 'host'},
+      {key: 'path', label: 'path'},
+      {key: 'note', label: 'note'},
+    ],
     // The rule being dragged, and the row it is over just now.
     drag: null, dragOver: {file: '', index: -1},
     filter: {host: '', client: '', cat: '', decision: ''},
@@ -1058,7 +1075,14 @@ const app = Vue.createApp({
       this.drag = {file: ruleset.file, index};
     },
     dragOverRule(ruleset, index) {
-      if (this.drag) this.dragOver = {file: ruleset.file, index};
+      if (!this.drag) return;
+      // Sorted rows have no place in the file to drop between.
+      if (this.sort.key) {
+        this.dragOver = this.drag.file === ruleset.file
+          ? {file: '', index: -1} : {file: ruleset.file, index: null};
+        return;
+      }
+      this.dragOver = {file: ruleset.file, index};
     },
     dragEnd() {
       this.drag = null;
@@ -1068,6 +1092,10 @@ const app = Vue.createApp({
       const from = this.drag;
       this.dragEnd();
       if (!from) return;
+      if (this.sort.key) {
+        if (from.file === ruleset.file) return;
+        index = null;  // to the end of the other ruleset
+      }
       // The server places the rule once it has left, so dragging one down its
       // own ruleset lands a row short of where it was dropped.
       let to = index;
@@ -1100,6 +1128,21 @@ const app = Vue.createApp({
     toggleRule(ruleset, index, event) {
       ruleset.detail[index].enabled = event.target.checked;
       this.saveRules(ruleset.file, [index], event.target.checked);
+    },
+    // Each rule with its position in the file, which is what every edit names.
+    rows(ruleset) {
+      const rows = ruleset.detail.map((rule, i) => ({rule, i}));
+      const {key, dir} = this.sort;
+      if (!key) return rows;
+      const sign = dir === 'asc' ? 1 : -1;
+      return rows.sort((a, b) =>
+        sign * String(a.rule[key] ?? '').localeCompare(String(b.rule[key] ?? '')));
+    },
+    sortBy(key) {
+      const {key: was, dir} = this.sort;
+      this.sort = was !== key ? {key, dir: 'asc'}
+        : dir === 'asc' ? {key, dir: 'desc'} : {key: '', dir: ''};
+      localStorage.setItem('ruleSort', (this.sort.key + ' ' + this.sort.dir).trim());
     },
     blankRule,
     drafted(ruleset) {

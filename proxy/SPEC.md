@@ -942,6 +942,9 @@ Vue 3, one page, three panes.
   — it is the one part of the UI someone is actually waiting on.
 - **Rulesets and mode.** The mode as four radio options, each ruleset as a toggle
   with its description and rule count, expandable to show the rules.
+- **Sorting rules.** The action, host, path and note headers cycle ascending,
+  descending and file order. It is a view only: nothing is written to the ruleset,
+  the choice is kept in `localStorage`, and reordering by drag needs file order.
 
 The header carries the mode pills, the live indicator, and **Shutdown** and
 **Restart** (section 11.4). Shutdown confirms first, saying that every agent
