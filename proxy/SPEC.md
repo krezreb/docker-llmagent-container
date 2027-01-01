@@ -133,8 +133,8 @@ contents are not inspected.
 **The interception CA is a real CA.** Its private key lives in the proxy's state
 directory on the host and is trusted by everything inside the agent container. It
 must be generated locally, never committed, and never installed into the host's own
-trust store. The container trusts it only through explicit environment variables
-(section 7), which is why the blast radius stops at the container. The directory
+trust store. Only the container trusts it, through a read-only mount and explicit
+environment variables (section 7), which is why the blast radius stops at the container. The directory
 holding the key is never mounted into an agent container — section 5.2 keeps the key
 and the mounted certificate in separate directories for that reason.
 
@@ -427,7 +427,9 @@ Parsed in the `take_flags` case block alongside `--ro`, `--mirror`, `--workspace
 
    The certificate cannot simply be installed into `/usr/local/share/ca-certificates`
    and `update-ca-certificates` run, because the container's root filesystem is
-   read-only. Environment variables are the only mechanism available.
+   read-only. Instead the bundle is also mounted read-only over
+   `/etc/ssl/certs/ca-certificates.crt`, for programs that read only that path and
+   none of the variables above.
 
    `NODE_OPTIONS=--use-env-proxy` is not about certificates, and it is not optional.
    **Node reads neither `HTTP_PROXY` nor `HTTPS_PROXY` on its own** — not in

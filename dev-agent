@@ -644,8 +644,11 @@ if [[ -n "$proxy" ]]; then
         --env "DEV_AGENT_HEARTBEAT=http://dev-agent-proxy:8098/api/heartbeat"
 
         # The interception CA cannot be installed into the system trust store
-        # and 'update-ca-certificates' run, because the root filesystem is
-        # read-only. These are the only mechanism available.
+        # with 'update-ca-certificates', because the root filesystem is
+        # read-only. So the bundle is mounted over the store, for programs that
+        # only read the fixed system path, and named in the variables below,
+        # for those that keep a store of their own.
+        --mount "type=bind,src=${ca_dir}/bundle.crt,dst=/etc/ssl/certs/ca-certificates.crt,readonly"
         --env SSL_CERT_FILE=/etc/dev-agent-ca/bundle.crt
         --env REQUESTS_CA_BUNDLE=/etc/dev-agent-ca/bundle.crt
         --env CURL_CA_BUNDLE=/etc/dev-agent-ca/bundle.crt
