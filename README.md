@@ -592,6 +592,20 @@ env:
 A `*` matches any run of characters. Patterns skip the variables `dev-agent`
 sets itself rather than failing on them.
 
+To set a value outright, write `NAME=value`:
+
+```yaml
+env:
+  - GH_TOKEN               # passed through from your shell
+  - DISABLE_TELEMETRY=1    # always 1
+```
+
+The value is everything after the first `=`, taken literally: `$VAR` is not
+expanded and quotes around the value alone are kept. Quote the whole entry if
+you need to (`- "NAME=value"`), and note that a space followed by `#` starts a
+comment either way. It wins over the same name passed through from your shell,
+and `env_script` wins over it.
+
 ```sh
 export GH_TOKEN="$(gh auth token)"
 dev-agent claude .
@@ -615,8 +629,8 @@ echo "GH_TOKEN=$(gh auth token)"
 aws configure export-credentials --format env-no-export
 ```
 
-Values are passed as bare `--env NAME`, so they never show up on docker's
-command line. Values must fit on one line; mount a file for anything longer.
+Values are passed as bare `--env NAME`, or through an `--env-file` pipe for
+`NAME=value` entries, so they never show up on docker's command line. Values must fit on one line; mount a file for anything longer.
 Variables `dev-agent` sets itself (`HOME`, the proxy and CA variables,
 `DEV_AGENT_*`) cannot be overridden.
 
