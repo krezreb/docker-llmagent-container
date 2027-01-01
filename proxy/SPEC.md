@@ -939,6 +939,13 @@ loses internet access; restart does not. Both drop the event stream, so the
 indicator goes to *disconnected (connecting...)* by itself and, on a restart,
 back to *live* when the container returns.
 
+In `default-deny` the header's top-right corner also carries two independent,
+optional alerts for a newly held request: **Baa**, a sound, and **Notify**, a
+browser notification. Notify asks for the browser's permission when switched on
+and is remembered across loads; Baa starts off on every load, because a browser
+plays no sound before a click. A notification is closed once its request is
+answered or times out, and clicking it brings the tab forward.
+
 No build step. The Vue 3 global build is vendored into the image as
 `ui/vue.global.prod.js` and loaded by one `index.html`; components are plain
 JavaScript objects. The proxy image has no Node toolchain, the UI is three panes, and

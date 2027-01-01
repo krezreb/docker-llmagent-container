@@ -106,13 +106,13 @@
           font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
                        system-ui, sans-serif; }
   /* Full-width row of the wrapping header, so the hint sits under the pills. */
-  /* The sheep sits in the header's right-hand corner, out of the centred run.
-     The header keeps a sheep's width clear on both sides, so the run stays
-     centred and wraps before it reaches the corner; on a narrow screen that
-     room is too dear, and the sheep wraps with everything else instead. */
-  @media (min-width: 800px) {
-    header { padding-inline: 10rem; }
-    .sheep { position: absolute; right: 1rem; top: .7rem; }
+  /* The sheep and the bell sit in the header's right-hand corner, out of the
+     centred run. The header keeps their width clear on both sides, so the run
+     stays centred and wraps before it reaches the corner; on a narrow screen
+     that room is too dear, and they wrap with everything else instead. */
+  @media (min-width: 1000px) {
+    header { padding-inline: 16rem; }
+    .alerts { position: absolute; right: 1rem; top: .7rem; }
   }
   .hint { flex-basis: 100%; margin: -.3rem 0 0; color: var(--dim); font-size: .85rem;
           text-align: center; }
@@ -202,18 +202,27 @@
       <button class="danger" @click="power('shutdown')">Shutdown</button>
       <button @click="power('restart')">Restart</button>
     </span>
-    <!-- A bleat per request that gets halted, for an operator who is looking
-         at another window rather than at this tab's favicon. -->
+    <!-- A bleat, a browser notification or both per request that gets halted,
+         for an operator who is looking at another window rather than at this
+         tab's favicon. -->
     <!-- Only default-deny holds requests, so only there is there anything to
-         bleat about. -->
-    <span v-if="mode === 'default-deny'" class="pills sheep">
-      <button class="pill" :class="{on: baa}" :aria-pressed="baa" @click="toggleBaa"
-              title="Bleat when a request is halted waiting on you">
-        <span class="icon" aria-hidden="true">🐑</span>Baa
-      </button>
-      <select v-model.number="baas" class="pill" title="Baas per halted request">
-        <option v-for="n in 5" :key="n" :value="n">{{ n }}×</option>
-      </select>
+         be told about. -->
+    <span v-if="mode === 'default-deny'" class="row alerts">
+      <span class="pills">
+        <button class="pill" :class="{on: baa}" :aria-pressed="baa" @click="toggleBaa"
+                title="Bleat when a request is halted waiting on you">
+          <span class="icon" aria-hidden="true">🐑</span>Baa
+        </button>
+        <select v-model.number="baas" class="pill" title="Baas per halted request">
+          <option v-for="n in 5" :key="n" :value="n">{{ n }}×</option>
+        </select>
+      </span>
+      <span v-if="canNotify" class="pills">
+        <button class="pill" :class="{on: notify}" :aria-pressed="notify" @click="toggleNotify"
+                title="Browser notification when a request is halted waiting on you">
+          <span class="icon" aria-hidden="true">🔔</span>Notify
+        </button>
+      </span>
     </span>
     <!-- Hovering a pill explains the mode it would switch to; otherwise the
          line describes the mode that is on. -->
@@ -568,6 +577,29 @@ const bleat = count => {
 };
 const hush = () => { baasOwed = 0; baa.pause(); baa.currentTime = 0; };
 
+// The notifications on screen, one per pending key, closed once the request is
+// answered or times out so none is left asking a question that is gone. The tag
+// makes a second tab replace the notification rather than stack another.
+const canNotify = 'Notification' in window;
+const notes = new Map();
+const showNote = p => {
+  if (notes.has(p.key) || Notification.permission !== 'granted') return;
+  const note = new Notification('dev-agent proxy: waiting on you', {
+    body: p.clients.join(', ') + ': ' + (p.method || 'CONNECT') + ' ' + p.url,
+    tag: p.key,
+  });
+  note.onclick = () => { window.focus(); note.close(); };
+  notes.set(p.key, note);
+};
+const closeNotes = (keep = new Set()) => {
+  for (const [key, note] of notes) {
+    if (keep.has(key)) continue;
+    note.close();
+    notes.delete(key);
+  }
+};
+window.addEventListener('pagehide', () => closeNotes());
+
 const blankRule = () => ({action: 'allow', match: '', path: '', note: ''});
 
 const api = async (path, options) => {
@@ -615,6 +647,11 @@ const app = Vue.createApp({
     // The sheep starts off on every load, not remembered: switching it on is
     // the click the browser wants before it lets the page make a sound.
     baa: false, baas: Number(localStorage.getItem('baas') ?? 1),
+    // Notifications are remembered: the browser keeps the permission, so there
+    // is no click to wait for. One revoked since leaves the toggle off.
+    canNotify,
+    notify: canNotify && Notification.permission === 'granted'
+      && localStorage.getItem('notify') === 'true',
     // `|| 100`: a 0 saved back when there was an 'all' option.
     cap: Number(localStorage.getItem('logCap')) || 100, caps: [50, 100, 200, 500, 1000, 2000],
     // Where a rule saved from a log row goes, and how wide it is; one choice
@@ -673,6 +710,7 @@ const app = Vue.createApp({
   watch: {
     cap(n) { localStorage.setItem('logCap', n); },
     baas(n) { localStorage.setItem('baas', n); },
+    notify(on) { localStorage.setItem('notify', on); },
     favicon: {
       immediate: true,
       handler(icon) {
@@ -763,12 +801,34 @@ const app = Vue.createApp({
         scope: previous[p.key]?.scope || 'host',
       }));
       this.fetchedAt = Date.now();
+      closeNotes(new Set(this.pending.map(p => p.key)));
       // The first load is what was already waiting before the page opened;
-      // only requests halted since then get a bleat.
-      if (this.baa && this.fetchedOnce) {
-        for (const p of this.pending) if (!previous[p.key]) bleat(this.baas);
+      // only requests halted since then get a bleat or a notification.
+      if (this.fetchedOnce) {
+        for (const p of this.pending) {
+          if (previous[p.key]) continue;
+          if (this.baa) bleat(this.baas);
+          if (this.notify && this.mode === 'default-deny') showNote(p);
+        }
       }
       this.fetchedOnce = true;
+    },
+    async toggleNotify() {
+      if (this.notify) {
+        this.notify = false;
+        closeNotes();
+        return;
+      }
+      // Asked from the click, which is the only time a browser will prompt.
+      const permission = await Notification.requestPermission();
+      if (permission === 'denied') {
+        alert('Notifications are blocked for this page. '
+              + 'Allow them in the browser\'s site settings.');
+      }
+      if (permission !== 'granted') return;  // 'default': the prompt was dismissed
+      this.notify = true;
+      // Switched on with something already waiting, say so, as the sheep does.
+      this.pending.forEach(showNote);
     },
     toggleBaa() {
       this.baa = !this.baa;
