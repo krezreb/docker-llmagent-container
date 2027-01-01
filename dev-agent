@@ -34,7 +34,7 @@ config_list() {
             sub(/^[[:space:]]*-[[:space:]]*/, "")
             sub(/[[:space:]]+#.*$/, "")
             sub(/[[:space:]]+$/, "")
-            gsub(/^["\047]|["\047]$/, "")
+            if ($0 ~ /^".*"$/ || $0 ~ /^\047.*\047$/) $0 = substr($0, 2, length($0) - 2)
             if ($0 != "") print
         }
     ' "$config"
@@ -763,12 +763,16 @@ if [[ -f "$config" ]]; then
 fi
 
 #
-# Environment for the container, never put on docker's command line: each
-# variable is passed as a bare '--env NAME', so docker takes the value from
-# this process and it does not show up in ps.
+# Environment for the container, never put on docker's command line, so no
+# value shows up in ps. A passed-through or env_script variable is a bare
+# '--env NAME', which docker reads from this process; a NAME=value from the
+# config goes through an --env-file pipe instead, as exporting it here would
+# also change this script (PATH, DOCKER_CONFIG).
 #
-#   env:            names passed through from the calling shell, when set
+#   env:            names passed through from the calling shell, when set,
+#                   or NAME=value to set one outright
 #     - GH_TOKEN
+#     - DISABLE_TELEMETRY=1
 #   env_script: ~/.config/dev-agent/env.sh
 #                   run here before every launch; prints KEY=VALUE lines
 #
@@ -776,6 +780,8 @@ fi
 # winner to docker's ordering of repeated --env flags.
 #
 env_args=()
+env_literals=()
+declare -A env_literal_names=()
 
 env_reserved() {
     case "$1" in
@@ -785,29 +791,40 @@ env_reserved() {
     return 1
 }
 
-env_name() {
+env_check() {
     [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
         die "$2: not a valid variable name: $1"
     ! env_reserved "$1" ||
         die "$2: $1 is set by dev-agent itself and cannot be passed in"
-    env_args+=(--env "$1")
 }
 
 # A name with '*' in it, such as AWS_*, passes every variable of this shell
 # that matches it, except the reserved ones, which a pattern skips quietly.
+# NAME=value entries come first: they win over the same name passed through,
+# whichever is listed first.
 if [[ -f "$config" ]]; then
+    while IFS= read -r entry; do
+        [[ "$entry" == *=* ]] || continue
+        env_check "${entry%%=*}" "$config"
+        env_literals+=("$entry")
+        env_literal_names["${entry%%=*}"]=1
+    done < <(config_list env)
+
     while IFS= read -r name; do
+        [[ "$name" == *=* ]] && continue
         if [[ "$name" == *\** ]]; then
             [[ "$name" =~ ^[A-Za-z0-9_*]+$ ]] ||
                 die "$config: not a valid variable pattern: $name"
             for var in $(compgen -e); do
                 # shellcheck disable=SC2053
-                if [[ "$var" == $name ]] && ! env_reserved "$var"; then
+                if [[ "$var" == $name && -z "${env_literal_names[$var]+set}" ]] &&
+                    ! env_reserved "$var"; then
                     env_args+=(--env "$var")
                 fi
             done
         else
-            env_name "$name" "$config"
+            env_check "$name" "$config"
+            [[ -n "${env_literal_names[$name]+set}" ]] || env_args+=(--env "$name")
         fi
     done < <(config_list env)
 fi
@@ -823,7 +840,8 @@ if [[ -n "$env_script" ]]; then
     while IFS= read -r line; do
         [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]] && continue
         [[ "$line" == *=* ]] || die "$env_script: expected KEY=VALUE, got: ${line%%[[:space:]]*}..."
-        env_name "${line%%=*}" "$env_script"
+        env_check "${line%%=*}" "$env_script"
+        env_args+=(--env "${line%%=*}")
         export "${line%%=*}=${line#*=}"
     done <<<"$env_out"
 fi
@@ -1086,6 +1104,11 @@ if [[ -n "$outbox" ]]; then
 fi
 docker_args+=("${gpu_args[@]}")
 docker_args+=("${env_args[@]}")
+# docker lets --env win over --env-file, so env_script overrides these.
+if ((${#env_literals[@]})); then
+    exec 9< <(printf '%s\n' "${env_literals[@]}")
+    docker_args+=(--env-file /dev/fd/9)
+fi
 docker_args+=("$IMAGE" "$agent" "$@")
 
 # Not exec'd: the EXIT trap that removes the sidecar and network has to outlive

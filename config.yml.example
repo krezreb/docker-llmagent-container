@@ -22,9 +22,11 @@ mounts:
 
 # Host environment variables to pass into the container by name, when set in
 # the shell that runs dev-agent. A '*' matches any characters, so AWS_*
-# passes every AWS_ variable. Anything passed is readable by the agent.
+# passes every AWS_ variable. NAME=value sets a variable to that literal
+# value instead. Anything passed is readable by the agent.
 env:
   # - GH_TOKEN
+  # - DISABLE_TELEMETRY=1
   # - AWS_*
   # - AWS_PROFILE
 
